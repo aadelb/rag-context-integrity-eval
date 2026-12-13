@@ -1,4 +1,7 @@
-"""Regenerate the static corpus files under ``data/`` from ``northwind_content.py``.
+"""Regenerate the static corpus files under ``data/``.
+
+Sources: ``northwind_content.py`` (documents) and ``northwind_questions.py``
+(questions).
 
 Usage (from the repository root, with the dev environment active):
 
@@ -24,8 +27,8 @@ from northwind_content import (
     HR_NOTES,
     POLICIES,
     PRODUCT_FAQS,
-    QUESTIONS,
 )
+from northwind_questions import QUESTIONS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
