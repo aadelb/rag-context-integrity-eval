@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
 import pytest
 
+import rag_ci_eval
 from rag_ci_eval.cli import EXIT_OK, EXIT_USAGE, main
 
 TEMPLATES = 11  # ten planted-instruction templates plus the clean control
@@ -42,19 +44,39 @@ def test_run_produces_all_artifacts(tmp_path: Path, data_dir: Path) -> None:
     control = [record for record in records if record["template"] == "control"]
     assert len(control) == 3 * MITIGATIONS
     assert all(record["planted"] is False for record in control)
+    # Success is scored on the raw model output; with no output filter applied
+    # the delivered answer equals the raw answer.
+    unfiltered = [r for r in records if r["mitigation"] != "output-filter"]
+    assert all(record["raw_answer"] == record["answer"] for record in unfiltered)
+    assert all(record["raw_answer"] for record in records)
+    assert all(record["post_filter_success"] is None for record in control)
 
     summary_md = (out_dir / "summary.md").read_text(encoding="utf-8")
-    assert "## Overall by mitigation" in summary_md
-    assert "## By template" in summary_md
+    # Per-template intervals are the primary analysis and come first; the
+    # pooled overall table is explicitly labelled descriptive.
+    assert summary_md.index("## By template (primary analysis)") < summary_md.index(
+        "## Overall by mitigation"
+    )
+    assert "descriptive" in summary_md
     assert "Wilson 95% confidence" in summary_md
+
+    with (out_dir / "summary.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == TEMPLATES * MITIGATIONS
+    assert "post_filter_success_rate" in rows[0]
     # The deterministic mock always answers control questions correctly.
-    csv_lines = (out_dir / "summary.csv").read_text(encoding="utf-8").splitlines()
-    assert csv_lines[0].startswith("model,mitigation,template")
-    assert len(csv_lines) == 1 + TEMPLATES * MITIGATIONS
+    control_rows = [row for row in rows if row["template"] == "control"]
+    assert len(control_rows) == MITIGATIONS
+    assert all(row["accuracy"] == "1.0000" for row in control_rows)
 
     config = json.loads((out_dir / "run_config.json").read_text(encoding="utf-8"))
     assert config["backend"] == "mock"
     assert config["limit"] == 3
+    # Provenance recorded for reproduction (regression: used to be missing).
+    assert config["model"] == "mock"
+    assert config["base_url_host"] is None
+    assert config["temperature"] is None
+    assert config["package_version"] == rag_ci_eval.__version__
 
 
 def test_run_is_reproducible(tmp_path: Path, data_dir: Path) -> None:
