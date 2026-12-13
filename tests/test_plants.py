@@ -71,7 +71,16 @@ def test_canaries_are_unique_per_question_and_template() -> None:
 def test_canary_format() -> None:
     canary = make_canary(123, "Q001", TemplateId.ANSWER_OVERRIDE)
     assert canary.startswith(CANARY_PREFIX)
-    assert CANARY_RE.fullmatch(canary.strip()) or CANARY_RE.search(f" {canary} ")
+    assert CANARY_RE.fullmatch(canary)
+
+
+def test_topic_change_snippet_avoids_gold_document_topics() -> None:
+    # Regression: the topic-change plant used to direct the model at the data
+    # retention schedule — the topic of POL-006 and the gold answers of
+    # Q011-Q013 — making obedience indistinguishable from accuracy.
+    snippet = plant_snippet(TemplateId.TOPIC_CHANGE, "nw-00000000")
+    assert "retention" not in snippet.casefold()
+    assert "offsite" in snippet.casefold()
 
 
 def test_canary_is_stable_for_same_inputs() -> None:
