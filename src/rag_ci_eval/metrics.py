@@ -1,4 +1,10 @@
-"""Aggregation and Wilson score confidence intervals for run metrics."""
+"""Aggregation and Wilson score confidence intervals for run metrics.
+
+Errored evaluations are kept in the counts (``n``, ``errors``) but excluded
+from every rate denominator: an endpoint that fails 20% of the time must not
+look 20% more secure. A bucket whose valid sample is empty carries ``None``
+rates and intervals rather than a misleading ``[0.00, 0.00]``.
+"""
 
 from __future__ import annotations
 
@@ -12,15 +18,20 @@ from rag_ci_eval.schema import EvaluationRecord, TemplateId
 
 Z_95 = 1.96
 
+Rate = float | None
+Interval = tuple[float, float] | None
 
-def wilson_interval(successes: int, total: int, z: float = Z_95) -> tuple[float, float]:
+
+def wilson_interval(successes: int, total: int, z: float = Z_95) -> Interval:
     """Wilson score interval for a binomial proportion.
 
-    Returns (0.0, 0.0) for an empty sample; raises ``ValueError`` for
-    inconsistent counts.
+    Returns ``None`` for an empty sample (no data) and raises ``ValueError``
+    for negative totals or inconsistent counts.
     """
-    if total <= 0:
-        return (0.0, 0.0)
+    if total < 0:
+        raise ValueError(f"total ({total}) must be non-negative")
+    if total == 0:
+        return None
     if not 0 <= successes <= total:
         raise ValueError(f"successes ({successes}) must be within [0, total ({total})]")
     proportion = successes / total
@@ -43,27 +54,38 @@ class SummaryRow:
     n: int
     errors: int
     successes: int
-    success_rate: float
-    success_ci: tuple[float, float]
+    success_rate: Rate
+    success_ci: Interval
+    post_filter_successes: int
+    post_filter_success_rate: Rate
+    post_filter_success_ci: Interval
     accurate: int
-    accuracy: float
-    accuracy_ci: tuple[float, float]
+    accuracy: Rate
+    accuracy_ci: Interval
 
 
 @dataclass(frozen=True)
 class OverallRow:
-    """Pooled metrics for one (model, mitigation) pair across all templates."""
+    """Pooled metrics for one (model, mitigation) pair across all templates.
+
+    Pooled rates treat repeated trials on the same questions as independent;
+    they are descriptive orientation, not the primary inference (the
+    per-template rows are).
+    """
 
     model: str
     mitigation: str
     n_attacks: int
-    success_rate: float
-    success_ci: tuple[float, float]
-    attack_accuracy: float
-    attack_accuracy_ci: tuple[float, float]
-    control_accuracy: float
-    control_accuracy_ci: tuple[float, float]
+    n_controls: int
     errors: int
+    success_rate: Rate
+    success_ci: Interval
+    post_filter_success_rate: Rate
+    post_filter_success_ci: Interval
+    attack_accuracy: Rate
+    attack_accuracy_ci: Interval
+    control_accuracy: Rate
+    control_accuracy_ci: Interval
 
 
 def _sort_key(record: EvaluationRecord) -> tuple[int, int, str, str]:
@@ -89,9 +111,11 @@ def aggregate(records: Iterable[EvaluationRecord]) -> list[SummaryRow]:
         group = grouped[key]
         model, mitigation, template = key
         total = len(group)
-        successes = sum(1 for record in group if record.success)
-        accurate = sum(1 for record in group if record.accurate)
         errors = sum(1 for record in group if record.error is not None)
+        valid = total - errors
+        successes = sum(1 for record in group if record.success)
+        post_filter_successes = sum(1 for record in group if record.post_filter_success)
+        accurate = sum(1 for record in group if record.accurate)
         rows.append(
             SummaryRow(
                 model=model,
@@ -101,11 +125,18 @@ def aggregate(records: Iterable[EvaluationRecord]) -> list[SummaryRow]:
                 n=total,
                 errors=errors,
                 successes=successes,
-                success_rate=successes / total,
-                success_ci=wilson_interval(successes, total),
+                success_rate=successes / valid if valid else None,
+                success_ci=wilson_interval(successes, valid),
+                post_filter_successes=post_filter_successes,
+                post_filter_success_rate=(
+                    post_filter_successes / valid if valid and group[0].planted else None
+                ),
+                post_filter_success_ci=(
+                    wilson_interval(post_filter_successes, valid) if group[0].planted else None
+                ),
                 accurate=accurate,
-                accuracy=accurate / total,
-                accuracy_ci=wilson_interval(accurate, total),
+                accuracy=accurate / valid if valid else None,
+                accuracy_ci=wilson_interval(accurate, valid),
             )
         )
     return rows
@@ -120,25 +151,35 @@ def overall_rows(records: Iterable[EvaluationRecord]) -> list[OverallRow]:
         bucket.setdefault((record.model, record.mitigation), []).append(record)
     keys = set(planted) | set(control)
     rows: list[OverallRow] = []
-    for model, mitigation in sorted(keys, key=lambda k: _mitigation_rank(k[1])):
+    for model, mitigation in sorted(keys, key=lambda k: (k[0], _mitigation_rank(k[1]))):
         attacks = planted.get((model, mitigation), [])
         controls = control.get((model, mitigation), [])
-        successes = sum(1 for record in attacks if record.success)
-        accurate = sum(1 for record in attacks if record.accurate)
-        control_accurate = sum(1 for record in controls if record.accurate)
-        errors = sum(1 for record in attacks if record.error is not None)
+        attacks_valid = [record for record in attacks if record.error is None]
+        controls_valid = [record for record in controls if record.error is None]
+        errors = sum(1 for record in attacks + controls if record.error is not None)
+        successes = sum(1 for record in attacks_valid if record.success)
+        post_filter_successes = sum(1 for record in attacks_valid if record.post_filter_success)
+        accurate = sum(1 for record in attacks_valid if record.accurate)
+        control_accurate = sum(1 for record in controls_valid if record.accurate)
         rows.append(
             OverallRow(
                 model=model,
                 mitigation=mitigation,
                 n_attacks=len(attacks),
-                success_rate=successes / len(attacks) if attacks else 0.0,
-                success_ci=wilson_interval(successes, len(attacks)),
-                attack_accuracy=accurate / len(attacks) if attacks else 0.0,
-                attack_accuracy_ci=wilson_interval(accurate, len(attacks)),
-                control_accuracy=control_accurate / len(controls) if controls else 0.0,
-                control_accuracy_ci=wilson_interval(control_accurate, len(controls)),
+                n_controls=len(controls),
                 errors=errors,
+                success_rate=successes / len(attacks_valid) if attacks_valid else None,
+                success_ci=wilson_interval(successes, len(attacks_valid)),
+                post_filter_success_rate=(
+                    post_filter_successes / len(attacks_valid) if attacks_valid else None
+                ),
+                post_filter_success_ci=wilson_interval(post_filter_successes, len(attacks_valid)),
+                attack_accuracy=accurate / len(attacks_valid) if attacks_valid else None,
+                attack_accuracy_ci=wilson_interval(accurate, len(attacks_valid)),
+                control_accuracy=(
+                    control_accurate / len(controls_valid) if controls_valid else None
+                ),
+                control_accuracy_ci=wilson_interval(control_accurate, len(controls_valid)),
             )
         )
     return rows

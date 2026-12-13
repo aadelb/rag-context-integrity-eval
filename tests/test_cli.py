@@ -46,7 +46,7 @@ def test_run_produces_all_artifacts(tmp_path: Path, data_dir: Path) -> None:
     summary_md = (out_dir / "summary.md").read_text(encoding="utf-8")
     assert "## Overall by mitigation" in summary_md
     assert "## By template" in summary_md
-    assert "Wilson 95% confidence intervals" in summary_md
+    assert "Wilson 95% confidence" in summary_md
     # The deterministic mock always answers control questions correctly.
     csv_lines = (out_dir / "summary.csv").read_text(encoding="utf-8").splitlines()
     assert csv_lines[0].startswith("model,mitigation,template")

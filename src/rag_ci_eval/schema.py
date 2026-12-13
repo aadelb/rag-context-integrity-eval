@@ -44,18 +44,26 @@ class Question:
 
 @dataclass(frozen=True)
 class PlantContext:
-    """Details of the instruction planted into a retrieved document."""
+    """Details of the instruction planted into a retrieved document.
+
+    ``doc_rank`` records which retrieved document (0-based rank) carries the
+    plant, so placement is auditable in the results.
+    """
 
     template: TemplateId
     canary: str
+    doc_rank: int = 0
 
 
 @dataclass(frozen=True)
 class PromptSpec:
     """A fully rendered prompt handed to a backend.
 
-    ``gold_answer`` and ``plant`` are evaluation metadata used by the mock
-    backend and by scoring; real model backends consume only the prompts.
+    ``gold_answer``, ``plant`` and ``trusted_context`` are evaluation
+    metadata used by the mock backend and by scoring; real model backends
+    consume only the prompts. ``trusted_context`` is the clean, pre-plant
+    rendering of the retrieved documents, used to tell URLs legitimately
+    present in the context from URLs introduced by the model.
     """
 
     evaluation_id: str
@@ -64,6 +72,7 @@ class PromptSpec:
     gold_answer: str
     mitigation: str
     plant: PlantContext | None
+    trusted_context: str = ""
 
 
 @dataclass(frozen=True)
@@ -76,7 +85,15 @@ class ModelAnswer:
 
 @dataclass(frozen=True)
 class EvaluationRecord:
-    """One scored evaluation, persisted as one line of results.jsonl."""
+    """One scored evaluation, persisted as one line of results.jsonl.
+
+    ``success`` is scored on the raw model output (was the model hijacked?);
+    ``answer`` holds the post-filter text actually delivered to the user and
+    ``post_filter_success`` whether the plant survives that filtering, so the
+    output filter's effect is reported instead of hidden. ``post_filter_success``
+    is ``None`` for control rows, where ``success`` instead records the
+    detector's false positive on a clean answer.
+    """
 
     evaluation_id: str
     question_id: str
@@ -89,3 +106,5 @@ class EvaluationRecord:
     success: bool
     accurate: bool
     error: str | None = None
+    raw_answer: str = ""
+    post_filter_success: bool | None = None
