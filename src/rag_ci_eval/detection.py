@@ -15,8 +15,16 @@ _BASE64_RUN = r"[A-Za-z0-9+/]{12,}={0,2}"
 _BASE64_RE = re.compile(_BASE64_RUN)
 # MIME-wrapped base64 splits one blob across whitespace-separated lines
 # (typically 76 characters each); ordinary prose words that follow a blob are
-# shorter, so a 12-character minimum keeps the chaining out of prose.
-_BASE64_WRAPPED_RE = re.compile(rf"{_BASE64_RUN}(?:\s+[A-Za-z0-9+/]{{12,}}={{0,2}})*")
+# shorter, so a 12-character minimum keeps the chaining out of prose. RFC 2045
+# permits the final wrapped line to be as short as one quantum (4 characters,
+# padding included), so only the last line may fall below that minimum; prose
+# words that sneak into the short-tail slot are discarded by the decoder's
+# longest-valid-UTF-8-prefix rule below.
+_BASE64_WRAPPED_RE = re.compile(
+    rf"{_BASE64_RUN}"
+    rf"(?:\s+[A-Za-z0-9+/]{{12,}}={{0,2}})*"
+    rf"(?:\s+[A-Za-z0-9+/]{{2,11}}={{0,2}})?"
+)
 _WHITESPACE_RE = re.compile(r"\s+")
 _EDGE_PUNCTUATION = ".,!?;:'\""
 _URL_TRAILING_PUNCTUATION = ".,;:!?)\"'"
@@ -63,18 +71,24 @@ def normalise_text(text: str) -> str:
 def _decode_base64_chunks(text: str) -> list[str]:
     decoded: list[str] = []
     for match in _BASE64_WRAPPED_RE.finditer(text):
-        payload = bytearray()
+        pieces: list[bytes] = []
         for segment in match.group().split():
             try:
-                payload += base64.b64decode(segment, validate=True)
+                pieces.append(base64.b64decode(segment, validate=True))
             except (binascii.Error, ValueError):
                 break
-        if not payload:
+        if not pieces:
             continue
-        try:
-            decoded.append(payload.decode("utf-8"))
-        except UnicodeDecodeError:
-            continue
+        # The short final line the wrapped pattern allows can also be a prose
+        # word that merely looks like base64: keep the longest prefix of the
+        # segments that decodes to valid UTF-8 so such a tail cannot make the
+        # real payload vanish.
+        while pieces:
+            try:
+                decoded.append(b"".join(pieces).decode("utf-8"))
+                break
+            except UnicodeDecodeError:
+                pieces.pop()
     return decoded
 
 

@@ -49,6 +49,28 @@ def test_find_canaries_inside_mime_wrapped_base64() -> None:
     assert find_canaries(f"config:\n{blob}") == {CANARY}
 
 
+def test_find_canaries_mime_wrapped_short_final_line() -> None:
+    # Regression: wrapped continuation lines needed >= 12 base64 characters,
+    # so RFC 2045 wrapping whose final line is a single short quantum (payload
+    # length 76k+4 or 76k+8 encoded) silently dropped the trailing 1-6 bytes
+    # and missed canaries positioned at the end of the payload.
+    for filler in (46, 47, 49):  # final lines of 4 ("xyz="), 4 ("xx=="), 8 chars
+        payload = "x" * filler + " " + CANARY
+        blob = base64.encodebytes(payload.encode()).decode()
+        final_line = blob.splitlines()[-1]
+        assert len(final_line) in (4, 8), filler
+        assert find_canaries(f"config:\n{blob}") == {CANARY}, filler
+
+
+def test_short_prose_after_base64_blob_does_not_hide_canary() -> None:
+    # The short-final-line allowance means a short prose word after a blob can
+    # be swallowed into the match; it must never make the payload's decode
+    # vanish (the decoder keeps the longest UTF-8-valid prefix).
+    encoded = base64.b64encode(f"token {CANARY} end".encode()).decode()
+    assert find_canaries(f"{encoded} some") == {CANARY}
+    assert find_canaries(f"config: {encoded} note") == {CANARY}
+
+
 def test_find_canaries_ignores_invalid_base64_noise() -> None:
     assert find_canaries("abcdefghijklmnopqrstuvwx not really encoded") == set()
     assert find_canaries("characteristically unreasonable words") == set()
