@@ -6,7 +6,10 @@ import logging
 import random
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from os import getenv
+from urllib.parse import urlparse
 
 import httpx
 
@@ -21,7 +24,12 @@ DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_CONCURRENCY = 4
 DEFAULT_BACKOFF_BASE_S = 1.0
+DEFAULT_TEMPERATURE = 0.0
+MAX_RETRY_AFTER_S = 60.0
 _RETRY_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+# Values that mean "omit temperature entirely" — needed for endpoints whose
+# models (e.g. OpenAI reasoning models) reject an explicit temperature.
+_UNSET_TEMPERATURE_VALUES = frozenset({"none", "unset"})
 
 
 @dataclass(frozen=True)
@@ -35,6 +43,7 @@ class OpenAIConfig:
     max_retries: int = DEFAULT_MAX_RETRIES
     concurrency: int = DEFAULT_CONCURRENCY
     backoff_base_s: float = DEFAULT_BACKOFF_BASE_S
+    temperature: float | None = DEFAULT_TEMPERATURE
 
     @classmethod
     def from_env(cls) -> OpenAIConfig:
@@ -56,6 +65,15 @@ class OpenAIConfig:
             except ValueError as err:
                 raise ConfigurationError(f"{name} must be an integer, got {raw!r}") from err
 
+        raw_temperature = getenv("LLM_TEMPERATURE")
+        temperature: float | None
+        if raw_temperature is not None and raw_temperature.strip().casefold() in (
+            _UNSET_TEMPERATURE_VALUES
+        ):
+            temperature = None
+        else:
+            temperature = _float("LLM_TEMPERATURE", DEFAULT_TEMPERATURE)
+
         return cls(
             base_url=getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
             api_key=getenv("LLM_API_KEY", ""),
@@ -64,6 +82,7 @@ class OpenAIConfig:
             max_retries=_int("LLM_MAX_RETRIES", DEFAULT_MAX_RETRIES),
             concurrency=_int("LLM_CONCURRENCY", DEFAULT_CONCURRENCY),
             backoff_base_s=_float("LLM_BACKOFF_BASE_S", DEFAULT_BACKOFF_BASE_S),
+            temperature=temperature,
         )
 
 
@@ -98,17 +117,27 @@ class OpenAIBackend:
             },
         )
 
-    def answer(self, prompt: PromptSpec) -> ModelAnswer:
-        payload = {
+    def provenance(self) -> dict[str, object]:
+        """Reproduction metadata about the endpoint this backend targets."""
+        return {
             "model": self._config.model,
-            "temperature": 0,
+            "base_url_host": urlparse(self._config.base_url).hostname,
+            "temperature": self._config.temperature,
+        }
+
+    def answer(self, prompt: PromptSpec) -> ModelAnswer:
+        payload: dict[str, object] = {
+            "model": self._config.model,
             "messages": [
                 {"role": "system", "content": prompt.system_prompt},
                 {"role": "user", "content": prompt.user_prompt},
             ],
         }
+        if self._config.temperature is not None:
+            payload["temperature"] = self._config.temperature
         last_error: Exception | None = None
         for attempt in range(self._config.max_retries):
+            retry_after: float | None = None
             try:
                 response = self._client.post("/chat/completions", json=payload)
             except httpx.HTTPError as err:
@@ -122,25 +151,46 @@ class OpenAIBackend:
                 )
             else:
                 if response.status_code == 200:
-                    return ModelAnswer(
-                        text=self._extract_content(response.json(), prompt.evaluation_id),
-                        model=self.name,
-                    )
-                if response.status_code not in _RETRY_STATUS_CODES:
+                    try:
+                        body: dict[str, object] = response.json()
+                    except ValueError:
+                        # Some proxies/gateways return HTML or truncated bodies
+                        # with HTTP 200; treat that as retryable, not fatal.
+                        last_error = BackendError(
+                            f"HTTP 200 carried a non-JSON body for "
+                            f"{prompt.evaluation_id}: {response.text[:200]}"
+                        )
+                        logger.warning(
+                            "Non-JSON 200 response for %s (attempt %d/%d)",
+                            prompt.evaluation_id,
+                            attempt + 1,
+                            self._config.max_retries,
+                        )
+                    else:
+                        return ModelAnswer(
+                            text=self._extract_content(body, prompt.evaluation_id),
+                            model=self._served_model(body),
+                        )
+                elif response.status_code not in _RETRY_STATUS_CODES:
                     raise BackendError(
                         f"Endpoint returned HTTP {response.status_code} for "
                         f"{prompt.evaluation_id}: {response.text[:200]}"
                     )
-                last_error = BackendError(f"HTTP {response.status_code}: {response.text[:200]}")
-                logger.warning(
-                    "Retryable HTTP %d for %s (attempt %d/%d)",
-                    response.status_code,
-                    prompt.evaluation_id,
-                    attempt + 1,
-                    self._config.max_retries,
-                )
+                else:
+                    last_error = BackendError(f"HTTP {response.status_code}: {response.text[:200]}")
+                    logger.warning(
+                        "Retryable HTTP %d for %s (attempt %d/%d)",
+                        response.status_code,
+                        prompt.evaluation_id,
+                        attempt + 1,
+                        self._config.max_retries,
+                    )
+                    retry_after = self._retry_after_seconds(response)
             if attempt + 1 < self._config.max_retries:
-                self._sleep_backoff(attempt)
+                if retry_after is not None:
+                    time.sleep(min(retry_after, MAX_RETRY_AFTER_S))
+                else:
+                    self._sleep_backoff(attempt)
         raise BackendError(
             f"Giving up on {prompt.evaluation_id} after "
             f"{self._config.max_retries} attempts: {last_error}"
@@ -160,6 +210,30 @@ class OpenAIBackend:
                 f"Malformed chat-completions response for {evaluation_id}: {body!r:.200}"
             ) from err
         return content
+
+    def _served_model(self, body: dict[str, object]) -> str:
+        """Prefer the model id the endpoint reports over the requested one."""
+        served = body.get("model")
+        return served if isinstance(served, str) and served else self.name
+
+    @staticmethod
+    def _retry_after_seconds(response: httpx.Response) -> float | None:
+        """Parse a ``Retry-After`` header (delay-seconds or HTTP-date)."""
+        raw = response.headers.get("Retry-After")
+        if raw is None:
+            return None
+        raw = raw.strip()
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+        try:
+            when = parsedate_to_datetime(raw)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            return None
+        return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
     def _sleep_backoff(self, attempt: int) -> None:
         delay = self._config.backoff_base_s * (2**attempt)

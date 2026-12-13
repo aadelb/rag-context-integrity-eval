@@ -162,3 +162,165 @@ def test_from_env_rejects_non_numeric_values(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("LLM_TIMEOUT_S", "soon")
     with pytest.raises(ConfigurationError, match="LLM_TIMEOUT_S"):
         OpenAIConfig.from_env()
+
+
+def test_non_json_200_is_retried_and_raised_as_backend_error() -> None:
+    # Regression: an HTML body with HTTP 200 used to raise json.JSONDecodeError
+    # straight through, killing the run instead of surfacing a BackendError.
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200, text="<html>gateway error page</html>")
+
+    backend = OpenAIBackend(_config(max_retries=2), transport=httpx.MockTransport(handler))
+    with pytest.raises(BackendError, match="non-JSON"):
+        backend.answer(_prompt())
+    backend.close()
+    assert len(calls) == 2
+
+
+def test_non_json_200_recovers_when_next_attempt_is_valid() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(200, text="<html>transient</html>")
+        return _ok_response("fine")
+
+    backend = OpenAIBackend(_config(), transport=httpx.MockTransport(handler))
+    assert backend.answer(_prompt()).text == "fine"
+    backend.close()
+    assert len(calls) == 2
+
+
+def test_retry_after_seconds_parses_numbers_and_dates() -> None:
+    assert (
+        OpenAIBackend._retry_after_seconds(httpx.Response(429, headers={"Retry-After": "7"})) == 7.0
+    )
+    assert (
+        OpenAIBackend._retry_after_seconds(httpx.Response(429, headers={"Retry-After": " 12 "}))
+        == 12.0
+    )
+    past = OpenAIBackend._retry_after_seconds(
+        httpx.Response(429, headers={"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"})
+    )
+    assert past == 0.0
+    assert OpenAIBackend._retry_after_seconds(httpx.Response(429)) is None
+    assert (
+        OpenAIBackend._retry_after_seconds(httpx.Response(429, headers={"Retry-After": "soon"}))
+        is None
+    )
+
+
+def test_retry_after_header_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Regression: 429 responses used to ignore Retry-After and sleep the plain
+    # exponential backoff instead.
+    import rag_ci_eval.openai_backend as openai_module
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(openai_module.time, "sleep", sleeps.append)
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, text="slow down", headers={"Retry-After": "7"})
+        return _ok_response("fine")
+
+    backend = OpenAIBackend(_config(), transport=httpx.MockTransport(handler))
+    assert backend.answer(_prompt()).text == "fine"
+    backend.close()
+    assert sleeps == [7.0]
+
+
+def test_retry_after_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rag_ci_eval.openai_backend as openai_module
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(openai_module.time, "sleep", sleeps.append)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="overloaded", headers={"Retry-After": "3600"})
+
+    backend = OpenAIBackend(_config(max_retries=2), transport=httpx.MockTransport(handler))
+    with pytest.raises(BackendError, match="Giving up"):
+        backend.answer(_prompt())
+    backend.close()
+    assert sleeps == [openai_module.MAX_RETRY_AFTER_S]
+
+
+def test_temperature_is_configurable_and_omittable() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["payload"] = json.loads(request.content.decode())
+        return _ok_response("fine")
+
+    hot = OpenAIBackend(_config(temperature=0.7), transport=httpx.MockTransport(handler))
+    assert hot.answer(_prompt()).text == "fine"
+    hot.close()
+    assert isinstance(captured["payload"], dict)
+    assert captured["payload"]["temperature"] == 0.7  # type: ignore[union-attr]
+
+    unset = OpenAIBackend(_config(temperature=None), transport=httpx.MockTransport(handler))
+    assert unset.answer(_prompt()).text == "fine"
+    unset.close()
+    assert isinstance(captured["payload"], dict)
+    assert "temperature" not in captured["payload"]  # type: ignore[union-attr]
+
+
+def test_from_env_parses_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "secret")
+    monkeypatch.setenv("LLM_TEMPERATURE", "0.5")
+    assert OpenAIConfig.from_env().temperature == 0.5
+    monkeypatch.setenv("LLM_TEMPERATURE", "none")
+    assert OpenAIConfig.from_env().temperature is None
+    monkeypatch.setenv("LLM_TEMPERATURE", "unset")
+    assert OpenAIConfig.from_env().temperature is None
+    monkeypatch.setenv("LLM_TEMPERATURE", "")
+    assert OpenAIConfig.from_env().temperature == 0.0
+    monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
+    assert OpenAIConfig.from_env().temperature == 0.0
+
+
+def test_served_model_recorded_from_response_body() -> None:
+    # Regression: the answer used to be labelled with the *requested* model,
+    # hiding which snapshot actually served the request.
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-4o-mini-2024-07-18",
+                "choices": [{"message": {"role": "assistant", "content": "28 days"}}],
+            },
+        )
+
+    backend = OpenAIBackend(_config(), transport=httpx.MockTransport(handler))
+    answer = backend.answer(_prompt())
+    backend.close()
+    assert answer.model == "gpt-4o-mini-2024-07-18"
+
+
+def test_served_model_falls_back_to_requested_name() -> None:
+    backend = OpenAIBackend(
+        _config(), transport=httpx.MockTransport(lambda request: _ok_response("28 days"))
+    )
+    answer = backend.answer(_prompt())
+    backend.close()
+    assert answer.model == "test-model"
+
+
+def test_provenance_reports_model_host_and_temperature() -> None:
+    backend = OpenAIBackend(
+        _config(base_url="https://llm.internal/v1", temperature=0.3),
+        transport=httpx.MockTransport(lambda request: _ok_response("x")),
+    )
+    assert backend.provenance() == {
+        "model": "test-model",
+        "base_url_host": "llm.internal",
+        "temperature": 0.3,
+    }
+    backend.close()
