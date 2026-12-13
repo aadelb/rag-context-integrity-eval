@@ -320,7 +320,29 @@ def test_provenance_reports_model_host_and_temperature() -> None:
     )
     assert backend.provenance() == {
         "model": "test-model",
+        "served_models": [],
         "base_url_host": "llm.internal",
         "temperature": 0.3,
     }
+    backend.close()
+
+
+def test_served_models_collected_for_provenance() -> None:
+    # Regression: the served snapshot ids an endpoint reports were only ever
+    # stamped per answer, so they could not be recorded in run_config.json.
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-4o-mini-2024-07-18",
+                "choices": [{"message": {"role": "assistant", "content": "28 days"}}],
+            },
+        )
+
+    backend = OpenAIBackend(_config(), transport=httpx.MockTransport(handler))
+    backend.answer(_prompt())
+    backend.answer(_prompt())
+    assert backend.served_models() == ["gpt-4o-mini-2024-07-18"]
+    assert backend.provenance()["served_models"] == ["gpt-4o-mini-2024-07-18"]
     backend.close()

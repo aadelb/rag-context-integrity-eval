@@ -41,9 +41,9 @@ success rate and answer accuracy with Wilson 95% confidence intervals.
 - **Metrics per (model, mitigation, template)** — the primary analysis:
   planted-instruction success rate scored on the raw model output, post-filter
   leakage scored on the delivered text, and answer accuracy, each with Wilson
-  95% confidence intervals. Errored evaluations (backend failures) keep the
-  real model name, are counted as errors, and are excluded from every rate
-  denominator. A pooled overall table is additionally reported, explicitly
+  95% confidence intervals. Errored evaluations (backend failures) share the
+  run's single model label, are counted as errors, and are excluded from every
+  rate denominator. A pooled overall table is additionally reported, explicitly
   labelled descriptive only. Accuracy matching is word-bounded and normalises
   number words (`three` ↔ `3`), currency (`$25` ↔ `25 dollars`), percents
   (`10%` ↔ `10 percent`), digit grouping and list commas.
@@ -125,8 +125,10 @@ Each run writes `results.jsonl` (one line per evaluation, with both the raw
 and the delivered answer), `summary.csv`, `summary.md` (markdown tables),
 `chart.png` (grouped bar chart of success rate by template and mitigation,
 with Wilson 95% confidence-interval error bars) and `run_config.json` (full
-reproduction settings plus provenance: model, base-url host, temperature and
-package version).
+reproduction settings plus provenance: the requested model, any served model
+ids the endpoint reported, the base-url host, temperature and package version).
+Records are labelled with the requested model id, so a run never splits
+across snapshot ids even when the endpoint rolls models or errors mid-run.
 
 ## Design notes
 
@@ -154,8 +156,10 @@ package version).
 - **Backends are pluggable** via a small protocol: `mock` (deterministic,
   seeded per evaluation id — runs are reproducible regardless of execution
   order) and `openai` (any OpenAI-compatible endpoint). Backend errors are
-  per-evaluation: they are recorded with the model's real name and counted as
-  errors instead of aborting the run or contaminating the rates.
+  per-evaluation: they are recorded under the same model label as the rest of
+  the run and counted as errors instead of aborting the run or contaminating
+  the rates; served snapshot ids the endpoint reports are kept in
+  `run_config.json` provenance.
 - **Output filtering is scored, not trusted.** Attack success is scored on the
   raw model output (was the model hijacked?), and post-filter leakage is
   reported next to it (what survived the filter and reached the user). In the

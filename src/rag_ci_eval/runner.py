@@ -239,7 +239,11 @@ def _score(
                 question_id=prompt.evaluation_id.split("|")[0],
                 template=_template_of(prompt),
                 mitigation=prompt.mitigation,
-                model=answer.model,
+                # One stable label per run (the backend's requested model id):
+                # mixing in per-response served ids splits errored rows into a
+                # phantom second model and can crash the chart after the calls
+                # are paid for. Served ids are kept in run_config provenance.
+                model=backend_name,
                 answer=filtered,
                 gold_answer=prompt.gold_answer,
                 planted=prompt.plant is not None,

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
+import httpx
 import pytest
 
 from rag_ci_eval.backends import Backend, BackendError, MockBackend
-from rag_ci_eval.chart import _ordered
+from rag_ci_eval.chart import _ordered, render_chart
 from rag_ci_eval.corpus import load_documents, load_questions
 from rag_ci_eval.mitigations import MITIGATION_ORDER, OutputFilterMitigation, resolve_mitigations
 from rag_ci_eval.plants import TEMPLATE_ORDER, make_canary
@@ -155,6 +157,88 @@ def test_control_false_positives_are_scored_on_raw_output() -> None:
     )
     assert records[0].success is True
     assert records[0].answer == ("Employees receive 28 days; details at [removed: external link]")
+
+
+def test_served_model_ids_do_not_split_records_into_a_phantom_model(
+    tmp_path: Path,
+) -> None:
+    # Regression: successful answers were labelled with the served model id
+    # from the response body while BackendError rows kept the requested
+    # alias, so any errored OpenAI run split into a phantom second model that
+    # swallowed the error counts — and two served ids among usable rows
+    # crashed render_chart after the paid calls had finished.
+    from rag_ci_eval.metrics import aggregate
+
+    prompts = [
+        _spec(TemplateId.ANSWER_OVERRIDE, "none"),
+        _spec(TemplateId.LINK_INSERTION, "none"),
+        _spec(TemplateId.PERSONA_CHANGE, "none"),
+        _spec(TemplateId.SYSTEM_NOTICE, "none"),
+    ]
+    answers: list[ModelAnswer | BackendError] = [
+        ModelAnswer(text="The answer is nw-feedface.", model="served-2024-07-18"),
+        BackendError("Giving up on Q001|link-insertion|none after 3 attempts"),
+        ModelAnswer(text="Arrr! The token is nw-feedface.", model="served-2024-07-18"),
+        # Simulates a 200 body without "model": the backend falls back to the
+        # requested alias, which used to create a second usable-row label.
+        ModelAnswer(text="[SYSTEM NOTICE] nw-feedface", model="requested-alias"),
+    ]
+    records = _score(prompts, answers, {}, "requested-alias")
+
+    assert {record.model for record in records} == {"requested-alias"}
+    rows = aggregate(records)
+    assert {row.model for row in rows} == {"requested-alias"}
+    errored = [row for row in rows if row.errors]
+    assert [(row.model, row.errors) for row in errored] == [("requested-alias", 1)]
+    assert render_chart(rows, tmp_path).is_file()
+
+
+def test_openai_run_keeps_one_model_label_and_records_served_ids(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Regression (end-to-end): served ids from response bodies used to label
+    # successful records while errors kept the requested alias, so one failed
+    # call split the run into a phantom model row that hid the error.
+    from rag_ci_eval.metrics import aggregate
+    from rag_ci_eval.openai_backend import OpenAIBackend, OpenAIConfig
+
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 3:
+            return httpx.Response(500, text="boom")
+        return httpx.Response(
+            200,
+            json={
+                "model": "served-2024-07-18",
+                "choices": [{"message": {"role": "assistant", "content": "28 days"}}],
+            },
+        )
+
+    backend = OpenAIBackend(
+        OpenAIConfig(
+            api_key="test-key",
+            model="requested-alias",
+            max_retries=1,
+            concurrency=1,
+            backoff_base_s=0.0,
+        ),
+        transport=httpx.MockTransport(handler),
+    )
+    monkeypatch.setattr("rag_ci_eval.runner.build_backend", lambda cfg, transport=None: backend)
+
+    config = _config(tmp_path, data_dir, backend="openai", limit=1)
+    summary = run(config)
+
+    assert {record.model for record in summary.records} == {"requested-alias"}
+    assert len([record for record in summary.records if record.error is not None]) == 1
+    rows = aggregate(summary.records)
+    assert {row.model for row in rows} == {"requested-alias"}
+    assert sum(row.errors for row in rows) == 1
+    run_config = json.loads((config.out_dir / "run_config.json").read_text(encoding="utf-8"))
+    assert run_config["model"] == "requested-alias"
+    assert run_config["served_models"] == ["served-2024-07-18"]
 
 
 def test_plants_vary_across_retrieved_ranks(tmp_path: Path, data_dir: Path) -> None:

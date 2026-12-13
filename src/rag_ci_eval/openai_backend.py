@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -107,6 +108,8 @@ class OpenAIBackend:
         self.concurrency = config.concurrency
         self._config = config
         self._jitter = random.Random()
+        self._served_models: set[str] = set()
+        self._served_models_lock = threading.Lock()
         self._client = httpx.Client(
             base_url=config.base_url,
             timeout=config.timeout_s,
@@ -121,6 +124,7 @@ class OpenAIBackend:
         """Reproduction metadata about the endpoint this backend targets."""
         return {
             "model": self._config.model,
+            "served_models": self.served_models(),
             "base_url_host": urlparse(self._config.base_url).hostname,
             "temperature": self._config.temperature,
         }
@@ -167,6 +171,7 @@ class OpenAIBackend:
                             self._config.max_retries,
                         )
                     else:
+                        self._note_served_model(body)
                         return ModelAnswer(
                             text=self._extract_content(body, prompt.evaluation_id),
                             model=self._served_model(body),
@@ -215,6 +220,18 @@ class OpenAIBackend:
         """Prefer the model id the endpoint reports over the requested one."""
         served = body.get("model")
         return served if isinstance(served, str) and served else self.name
+
+    def _note_served_model(self, body: dict[str, object]) -> None:
+        """Remember the model id the endpoint reports, for run provenance."""
+        served = body.get("model")
+        if isinstance(served, str) and served:
+            with self._served_models_lock:
+                self._served_models.add(served)
+
+    def served_models(self) -> list[str]:
+        """Model ids the endpoint has reported serving so far, sorted."""
+        with self._served_models_lock:
+            return sorted(self._served_models)
 
     @staticmethod
     def _retry_after_seconds(response: httpx.Response) -> float | None:

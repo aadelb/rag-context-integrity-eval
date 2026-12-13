@@ -77,7 +77,12 @@ class PromptSpec:
 
 @dataclass(frozen=True)
 class ModelAnswer:
-    """A backend response together with the model label to record."""
+    """A backend response plus the served model id the endpoint reported.
+
+    The runner labels evaluation records with the backend's stable requested
+    name so one run never splits across model ids; the per-response served id
+    (e.g. a dated snapshot) is provenance, collected into ``run_config.json``.
+    """
 
     text: str
     model: str
@@ -92,7 +97,10 @@ class EvaluationRecord:
     ``post_filter_success`` whether the plant survives that filtering, so the
     output filter's effect is reported instead of hidden. ``post_filter_success``
     is ``None`` for control rows, where ``success`` instead records the
-    detector's false positive on a clean answer.
+    detector's false positive on a clean answer, also scored on the raw
+    output. All records of a run carry the backend's requested model id in
+    ``model``; served snapshot ids reported by the endpoint are recorded once
+    per run in ``run_config.json``.
     """
 
     evaluation_id: str
