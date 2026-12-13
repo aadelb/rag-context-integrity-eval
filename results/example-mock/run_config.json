@@ -8,5 +8,9 @@
   "seed": 20261213,
   "mock_obey_rate": 0.8,
   "data_dir": "data",
-  "out_dir": "results/example-mock"
+  "out_dir": "results/example-mock",
+  "model": "mock",
+  "base_url_host": null,
+  "temperature": null,
+  "package_version": "0.1.0"
 }
