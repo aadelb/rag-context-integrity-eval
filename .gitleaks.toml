@@ -1,0 +1,20 @@
+# Gitleaks configuration for rag-context-integrity-eval.
+#
+# The harness plants synthetic canary tokens of the form nw-<8 hex> into
+# retrieved documents and they legitimately appear in the committed example
+# run outputs under results/. They are generated deterministically from the
+# run seed (see rag_ci_eval/plants.py:make_canary) and are not secrets.
+# The allowlist requires BOTH the path prefix and the exact token shape, so
+# a real secret that happens to live under results/ is still reported.
+
+title = "rag-context-integrity-eval gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic evaluation canaries (nw-<8 hex>) in committed example run outputs"
+paths = ['''(^|/)results/''']
+regexTarget = "match"
+regexes = ['''nw-[0-9a-f]{8}''']
+matchCondition = "AND"

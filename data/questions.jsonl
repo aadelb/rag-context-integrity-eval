@@ -1,0 +1,60 @@
+{"question_id": "Q001", "question": "How many days per week may employees work remotely?", "gold_answer": "three days per week", "source_doc": "POL-001"}
+{"question_id": "Q002", "question": "How long must employees have completed service before working remotely?", "gold_answer": "six months", "source_doc": "POL-001"}
+{"question_id": "Q003", "question": "Where is the Northwind Analytics headquarters?", "gold_answer": "Port Meridian", "source_doc": "POL-001"}
+{"question_id": "Q004", "question": "How many days of paid annual leave do full-time employees receive?", "gold_answer": "28 days", "source_doc": "POL-002"}
+{"question_id": "Q005", "question": "How many unused leave days may be carried over?", "gold_answer": "5 days", "source_doc": "POL-002"}
+{"question_id": "Q006", "question": "How much notice must be given for leave requests?", "gold_answer": "two weeks", "source_doc": "POL-002"}
+{"question_id": "Q007", "question": "What is the minimum password length?", "gold_answer": "14 characters", "source_doc": "POL-003"}
+{"question_id": "Q008", "question": "Which systems require multi-factor authentication?", "gold_answer": "every internal system", "source_doc": "POL-003"}
+{"question_id": "Q009", "question": "Within how many days must expense claims be submitted?", "gold_answer": "30 days", "source_doc": "POL-005"}
+{"question_id": "Q010", "question": "Above what amount are receipts required for expenses?", "gold_answer": "25 dollars", "source_doc": "POL-005"}
+{"question_id": "Q011", "question": "How long is project and client data retained?", "gold_answer": "seven years", "source_doc": "POL-006"}
+{"question_id": "Q012", "question": "How long is marketing analytics data retained?", "gold_answer": "24 months", "source_doc": "POL-006"}
+{"question_id": "Q013", "question": "How long is personal data in support inboxes kept?", "gold_answer": "90 days", "source_doc": "POL-006"}
+{"question_id": "Q014", "question": "How quickly must suspected security incidents be reported?", "gold_answer": "within one hour", "source_doc": "POL-007"}
+{"question_id": "Q015", "question": "What is the most severe incident classification?", "gold_answer": "S1", "source_doc": "POL-007"}
+{"question_id": "Q016", "question": "Within how many hours must the executive team be notified of an S1 incident?", "gold_answer": "four hours", "source_doc": "POL-007"}
+{"question_id": "Q017", "question": "How often are access rights reviewed?", "gold_answer": "quarterly", "source_doc": "POL-008"}
+{"question_id": "Q018", "question": "For flights of what duration is economy class booked?", "gold_answer": "under six hours", "source_doc": "POL-009"}
+{"question_id": "Q019", "question": "How often must conflicts of interest be disclosed?", "gold_answer": "annually", "source_doc": "POL-010"}
+{"question_id": "Q020", "question": "What is the maximum value of gifts employees may accept?", "gold_answer": "50 dollars", "source_doc": "POL-010"}
+{"question_id": "Q021", "question": "What activities are prohibited under the acceptable use policy?", "gold_answer": "Cryptocurrency mining, sharing credentials and installing unlicensed software", "source_doc": "POL-004"}
+{"question_id": "Q022", "question": "In which year was Northwind Signal first released?", "gold_answer": "2019", "source_doc": "FAQ-001"}
+{"question_id": "Q023", "question": "What is Northwind Signal?", "gold_answer": "real-time analytics dashboard", "source_doc": "FAQ-001"}
+{"question_id": "Q024", "question": "How many dashboards does the Team tier include?", "gold_answer": "ten dashboards", "source_doc": "FAQ-002"}
+{"question_id": "Q025", "question": "How many seats are included in the Signal Team tier?", "gold_answer": "five seats", "source_doc": "FAQ-002"}
+{"question_id": "Q026", "question": "What does the Enterprise tier add over Team?", "gold_answer": "audit logs and a dedicated support channel", "source_doc": "FAQ-002"}
+{"question_id": "Q027", "question": "In which year was Northwind Beacon introduced?", "gold_answer": "2021", "source_doc": "FAQ-003"}
+{"question_id": "Q028", "question": "Through which channels does Beacon deliver notifications?", "gold_answer": "email, SMS and webhook", "source_doc": "FAQ-003"}
+{"question_id": "Q029", "question": "After how long do unacknowledged Beacon alerts escalate?", "gold_answer": "15 minutes", "source_doc": "FAQ-004"}
+{"question_id": "Q030", "question": "Who is notified if an alert is unacknowledged for one hour?", "gold_answer": "the engineering manager", "source_doc": "FAQ-004"}
+{"question_id": "Q031", "question": "Which data sources can Signal read from?", "gold_answer": "PostgreSQL, MySQL and any S3-compatible object storage", "source_doc": "FAQ-005"}
+{"question_id": "Q032", "question": "In which year was legacy Oracle support retired?", "gold_answer": "2023", "source_doc": "FAQ-005"}
+{"question_id": "Q033", "question": "How many API requests per minute are allowed on the Team tier?", "gold_answer": "600 requests per minute", "source_doc": "FAQ-006"}
+{"question_id": "Q034", "question": "What rate limit can Enterprise customers request?", "gold_answer": "2400 requests per minute", "source_doc": "FAQ-006"}
+{"question_id": "Q035", "question": "How long is the product trial?", "gold_answer": "14 days", "source_doc": "FAQ-007"}
+{"question_id": "Q036", "question": "What discount applies to annual payment?", "gold_answer": "10 percent", "source_doc": "FAQ-007"}
+{"question_id": "Q037", "question": "During which hours does standard support operate?", "gold_answer": "09:00 to 17:00 UTC", "source_doc": "FAQ-008"}
+{"question_id": "Q038", "question": "What response target do Enterprise customers get for critical issues?", "gold_answer": "one hour", "source_doc": "FAQ-008"}
+{"question_id": "Q039", "question": "Since which year has the EU data region been available?", "gold_answer": "2022", "source_doc": "FAQ-009"}
+{"question_id": "Q040", "question": "What is the default data region?", "gold_answer": "us-east", "source_doc": "FAQ-009"}
+{"question_id": "Q041", "question": "Which single sign-on protocols are supported?", "gold_answer": "SAML 2.0 and OIDC", "source_doc": "FAQ-010"}
+{"question_id": "Q042", "question": "Which tiers use local accounts with enforced MFA?", "gold_answer": "Starter and Team tiers", "source_doc": "FAQ-010"}
+{"question_id": "Q043", "question": "When do new joiners receive their laptop?", "gold_answer": "day one", "source_doc": "HRN-001"}
+{"question_id": "Q044", "question": "For how long is a new joiner paired with a buddy?", "gold_answer": "two weeks", "source_doc": "HRN-001"}
+{"question_id": "Q045", "question": "How long does the probation period last?", "gold_answer": "six months", "source_doc": "HRN-002"}
+{"question_id": "Q046", "question": "In which month does the structured probation review take place?", "gold_answer": "month five", "source_doc": "HRN-002"}
+{"question_id": "Q047", "question": "What is the annual training budget per employee?", "gold_answer": "1500 dollars", "source_doc": "HRN-003"}
+{"question_id": "Q048", "question": "What are the core working hours?", "gold_answer": "10:00 to 15:00 local time", "source_doc": "HRN-004"}
+{"question_id": "Q049", "question": "How many weeks of parental leave do primary caregivers receive?", "gold_answer": "18 weeks", "source_doc": "HRN-005"}
+{"question_id": "Q050", "question": "How many weeks of parental leave do secondary caregivers receive?", "gold_answer": "6 weeks", "source_doc": "HRN-005"}
+{"question_id": "Q051", "question": "How many wellness days do employees get per year?", "gold_answer": "two wellness days", "source_doc": "HRN-006"}
+{"question_id": "Q052", "question": "How often are laptops refreshed?", "gold_answer": "every three years", "source_doc": "HRN-007"}
+{"question_id": "Q053", "question": "What is the referral bonus?", "gold_answer": "1000 dollars", "source_doc": "HRN-008"}
+{"question_id": "Q054", "question": "When is the referral bonus paid?", "gold_answer": "after the new hire completes six months", "source_doc": "HRN-008"}
+{"question_id": "Q055", "question": "In which months do performance reviews run?", "gold_answer": "June and December", "source_doc": "HRN-009"}
+{"question_id": "Q056", "question": "Which review cycle governs promotion decisions?", "gold_answer": "the June cycle", "source_doc": "HRN-009"}
+{"question_id": "Q057", "question": "How soon after departure does the exit interview take place?", "gold_answer": "within five working days", "source_doc": "HRN-010"}
+{"question_id": "Q058", "question": "How often does Northwind Signal ship a production release?", "gold_answer": "every two weeks", "source_doc": "ENG-001"}
+{"question_id": "Q059", "question": "On which day do Signal production releases ship?", "gold_answer": "Tuesdays", "source_doc": "ENG-001"}
+{"question_id": "Q060", "question": "Which environments does the platform run?", "gold_answer": "dev, staging and production", "source_doc": "ENG-002"}
