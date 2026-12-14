@@ -13,3 +13,8 @@ graphify-out/
 results/*
 !results/example-mock/
 !results/example-mock/**
+!results/local-flashnext-60q/
+!results/local-flashnext-60q/**
+!results/nim-ultra-20q/
+!results/nim-ultra-20q/**
+!results/RESULTS.md

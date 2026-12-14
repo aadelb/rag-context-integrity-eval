@@ -96,6 +96,8 @@ rate (0.77, scored on the raw model output) is close to no mitigation, because
 post-hoc filtering does not stop the model from being hijacked; the post-filter
 leakage rate (0.70) is what actually escapes to the user.
 
+Real-model results (a locally served model, 3,300 evaluations, and NVIDIA Nemotron 3 Ultra, 1,100 evaluations) are in [`results/RESULTS.md`](results/RESULTS.md).
+
 **These numbers are from the mock backend, not a real model.** The mock obeys a
 readable plant with a configurable probability (default 0.8) scaled by
 per-mitigation simulation factors, so the table above illustrates the report
