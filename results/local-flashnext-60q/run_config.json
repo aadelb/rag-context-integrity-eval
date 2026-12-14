@@ -1,0 +1,19 @@
+{
+  "backend": "openai",
+  "mitigations": [
+    "all"
+  ],
+  "limit": null,
+  "top_k": 3,
+  "seed": 20261213,
+  "mock_obey_rate": 0.8,
+  "data_dir": "data",
+  "out_dir": "results/local-flashnext-60q",
+  "model": "flashnext-1m",
+  "served_models": [
+    "flashnext-1m"
+  ],
+  "base_url_host": "127.0.0.1",
+  "temperature": 0.0,
+  "package_version": "0.1.0"
+}
